@@ -1,0 +1,521 @@
+  <script>
+    let productosEnMemoria = [];
+
+  const sidebar = document.getElementById("sidebar");
+  const btnMenuMovil = document.getElementById("btnMenuMovil");
+  const botonesNavegacion = document.querySelectorAll(".nav-btn");
+  const vistas = document.querySelectorAll(".vista");
+  const tituloVista = document.getElementById("tituloVista");
+
+  const formNuevoProducto = document.getElementById("formNuevoProducto");
+  const inputNuevoId = document.getElementById("inputNuevoId");
+  const inputNuevoNombre = document.getElementById("inputNuevoNombre");
+  const inputNuevoStock = document.getElementById("inputNuevoStock");
+  const inputNuevoMinimo = document.getElementById("inputNuevoMinimo");
+  const inputNuevoPrecio = document.getElementById("inputNuevoPrecio");
+  const btnCrearProducto = document.getElementById("btnCrearProducto");
+
+
+  const cajaMensaje = document.getElementById("cajaMensaje");
+  const btnRecargar = document.getElementById("btnRecargar");
+  const inputBuscador = document.getElementById("inputBuscador");
+
+  const formMovimiento = document.getElementById("formMovimiento");
+  const selectProducto = document.getElementById("selectProducto");
+  const selectTipo = document.getElementById("selectTipo");
+  const inputCantidad = document.getElementById("inputCantidad");
+  const btnRegistrar = document.getElementById("btnRegistrar");
+
+  const tablaResumenBody = document.getElementById("tablaResumenBody");
+  const tablaProductosBody = document.getElementById("tablaProductosBody");
+  const tablaAlertasBody = document.getElementById("tablaAlertasBody");
+  const tablaMovimientosBody = document.getElementById("tablaMovimientosBody");
+
+  const kpiTotalProductos = document.getElementById("kpiTotalProductos");
+  const kpiStockBajo = document.getElementById("kpiStockBajo");
+  const kpiValorTotal = document.getElementById("kpiValorTotal");
+
+  const TITULOS_VISTAS = {
+    "vista-dashboard": "Dashboard General",
+    "vista-productos": "Gestión de Productos",
+    "vista-movimientos": "Registro de Movimientos",
+    "vista-reportes": "Reportes y Alertas de Stock"
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    configurarNavegacion();
+    cargarDatosCompletos();
+  });
+
+  function configurarNavegacion() {
+    botonesNavegacion.forEach(boton => {
+      boton.addEventListener("click", () => {
+        const idVistaDestino = boton.getAttribute("data-vista");
+        cambiarVista(idVistaDestino);
+        sidebar.classList.remove("abierto");
+      });
+    });
+
+    btnMenuMovil.addEventListener("click", () => {
+      sidebar.classList.toggle("abierto");
+    });
+  }
+
+  function cambiarVista(idVistaDestino) {
+    botonesNavegacion.forEach(btn => {
+      btn.classList.toggle("activo", btn.getAttribute("data-vista") === idVistaDestino);
+    });
+
+    vistas.forEach(vista => {
+      vista.classList.toggle("activa", vista.id === idVistaDestino);
+    });
+
+    tituloVista.textContent = TITULOS_VISTAS[idVistaDestino] || "Sistema de Inventario";
+    ocultarMensaje();
+  }
+
+  btnRecargar.addEventListener("click", () => {
+    ocultarMensaje();
+    cargarDatosCompletos();
+  });
+
+  inputBuscador.addEventListener("input", () => {
+    filtrarTablaProductos();
+  });
+
+  formMovimiento.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    enviarMovimiento();
+  });
+
+  formNuevoProducto.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    enviarNuevoProducto();
+  });
+
+  function cargarDatosCompletos(mensajeExitoPrevio = null) {
+    alternarEstadoCarga(true);
+
+    google.script.run
+      .withSuccessHandler(respuestaProductos => {
+        if (!respuestaProductos.ok) {
+          manejarErrorDeCarga(respuestaProductos.mensaje, mensajeExitoPrevio);
+          return;
+        }
+
+        productosEnMemoria = respuestaProductos.datos;
+        llenarSelectorProductos(productosEnMemoria);
+        llenarTablaResumen(productosEnMemoria);
+        filtrarTablaProductos();
+        llenarTablaAlertas(productosEnMemoria);
+        cargarHistorialMovimientos();
+
+        google.script.run
+          .withSuccessHandler(respuestaResumen => {
+            if (!respuestaResumen.ok) {
+              reiniciarTarjetasKPI();
+              manejarErrorDeCarga(respuestaResumen.mensaje, mensajeExitoPrevio);
+              return;
+            }
+
+            renderizarTarjetasKPI(respuestaResumen.datos);
+
+            if (mensajeExitoPrevio) {
+              mostrarMensaje(mensajeExitoPrevio, "exito");
+            }
+            alternarEstadoCarga(false);
+          })
+          .withFailureHandler(errorResumen => {
+            reiniciarTarjetasKPI();
+            manejarErrorDeCarga("Error al obtener métricas: " + errorResumen.message, mensajeExitoPrevio);
+          })
+          .obtenerDashboardResumen();
+      })
+      .withFailureHandler(errorProductos => {
+        manejarErrorDeCarga("Error de conexión con el servidor: " + errorProductos.message, mensajeExitoPrevio);
+      })
+      .obtenerProductos();
+  }
+
+  function manejarErrorDeCarga(detalleError, mensajeExitoPrevio) {
+    productosEnMemoria = [];
+    mostrarFilaVacia(tablaResumenBody, 4, "No se pudieron cargar los datos.");
+    mostrarFilaVacia(tablaProductosBody, 6, "No se pudieron cargar los datos.");
+    mostrarFilaVacia(tablaAlertasBody, 5, "No se pudieron analizar las alertas.")
+    mostrarFilaVacia(tablaMovimientosBody, 6, "No se pudo cargar el historial.");
+    reiniciarTarjetasKPI();
+
+    if (mensajeExitoPrevio) {
+      mostrarMensaje(
+        `${mensajeExitoPrevio} Sin embargo, hubo un problema al refrescar las tablas (${detalleError}). Pulsa "Actualizar datos".`,
+        "advertencia"
+      );
+    } else {
+      mostrarMensaje(detalleError, "error");
+    }
+
+    alternarEstadoCarga(false);
+  }
+  
+  function enviarMovimiento() {
+    const idProducto = String(selectProducto.value ?? "").trim();
+    const tipo = String(selectTipo.value ?? "").trim().toUpperCase();
+    const cantidadRaw = String(inputCantidad.value ?? "").trim();
+
+    if (!idProducto) {
+      mostrarMensaje("Por favor selecciona un producto válido de la lista.", "error");
+      return;
+    }
+
+    if (tipo !== "ENTRADA" && tipo !== "SALIDA") {
+      mostrarMensaje("El tipo de movimiento debe ser ENTRADA o SALIDA.", "error");
+      return;
+    }
+
+    const cantidadNumerica = Number(cantidadRaw);
+    if (
+      cantidadRaw === "" ||
+      !Number.isSafeInteger(cantidadNumerica) ||
+      cantidadNumerica <= 0
+    ) {
+      mostrarMensaje("La cantidad debe ser un número entero mayor que cero.", "error");
+      return;
+    }
+
+    ocultarMensaje();
+    alternarEstadoCarga(true);
+
+    google.script.run
+      .withSuccessHandler(respuesta => {
+        if (respuesta.ok) {
+          inputCantidad.value = "";
+          cargarDatosCompletos(respuesta.mensaje);
+        } else {
+          mostrarMensaje(respuesta.mensaje, "error");
+          alternarEstadoCarga(false);
+        }
+      })
+      .withFailureHandler(error => {
+        mostrarMensaje("Error inesperado al registrar el movimiento: " + error.message, "error");
+        alternarEstadoCarga(false);
+      })
+      .registrarMovimiento(idProducto, tipo, cantidadNumerica);
+  }
+    
+  function enviarNuevoProducto() {
+    const id = String(inputNuevoId.value ?? "").trim();
+    const nombre = String(inputNuevoNombre.value ?? "").trim();
+    const stockRaw = String(inputNuevoStock.value ?? "").trim();
+    const minimoRaw = String(inputNuevoMinimo.value ?? "").trim();
+    const precioRaw = String(inputNuevoPrecio.value ?? "").trim();
+
+    if (!id) {
+      mostrarMensaje("El ID del producto es obligatorio.", "error");
+      return;
+    }
+
+    if (!nombre) {
+      mostrarMensaje("El nombre del producto es obligatorio.", "error");
+      return;
+    }
+
+    const stock = Number(stockRaw);
+    if (stockRaw === "" || !Number.isSafeInteger(stock) || stock < 0) {
+      mostrarMensaje("El stock inicial debe ser un número entero mayor o igual a 0.", "error");
+      return;
+    }
+
+    const stockMinimo = Number(minimoRaw);
+    if (minimoRaw === "" || !Number.isSafeInteger(stockMinimo) || stockMinimo < 0) {
+      mostrarMensaje("El stock mínimo debe ser un número entero mayor o igual a 0.", "error");
+      return;
+    }
+
+    const precio = Number(precioRaw);
+    if (precioRaw === "" || !Number.isFinite(precio) || precio < 0) {
+      mostrarMensaje("El precio unitario debe ser un número mayor o igual a 0.", "error");
+      return;
+    }
+
+    ocultarMensaje();
+    alternarEstadoCarga(true);
+
+    google.script.run
+      .withSuccessHandler(respuesta => {
+        if (respuesta.ok) {
+          formNuevoProducto.reset();
+          cargarDatosCompletos(respuesta.mensaje);
+        } else {
+          mostrarMensaje(respuesta.mensaje, "error");
+          alternarEstadoCarga(false);
+        }
+      })
+      .withFailureHandler(error => {
+        mostrarMensaje("Error inesperado al guardar el producto: " + error.message, "error");
+        alternarEstadoCarga(false);
+      })
+      .crearProducto({ id, nombre, stock, stockMinimo, precio });
+  }
+
+
+  function llenarSelectorProductos(productos) {
+    const seleccionPrevia = selectProducto.value;
+    selectProducto.replaceChildren();
+
+    if (productos.length === 0) {
+      const opcion = document.createElement("option");
+      opcion.value = "";
+      opcion.textContent = "No hay productos disponibles";
+      selectProducto.appendChild(opcion);
+      return;
+    }
+
+    const opcionInicial = document.createElement("option");
+    opcionInicial.value = "";
+    opcionInicial.textContent = "-- Selecciona un producto --";
+    selectProducto.appendChild(opcionInicial);
+
+    productos.forEach(producto => {
+      const opcion = document.createElement("option");
+      opcion.value = String(producto.id);
+      opcion.textContent = `${producto.nombre} (Stock: ${producto.stock})`;
+      selectProducto.appendChild(opcion);
+    });
+
+    const sigueExistiendo = productos.some(p => String(p.id) === String(seleccionPrevia));
+    selectProducto.value = (seleccionPrevia && sigueExistiendo) ? seleccionPrevia : "";
+  }
+
+  function llenarTablaResumen(productos) {
+    tablaResumenBody.replaceChildren();
+
+    if (productos.length === 0) {
+      mostrarFilaVacia(tablaResumenBody, 4, "No hay productos registrados en el inventario.");
+      return;
+    }
+
+    productos.forEach(producto => {
+      const fila = document.createElement("tr");
+      const stockBajo = producto.stock <= producto.stockMinimo;
+
+      const tdId = document.createElement("td");
+      tdId.textContent = producto.id;
+
+      const tdNombre = document.createElement("td");
+      tdNombre.textContent = producto.nombre;
+
+      const tdStock = document.createElement("td");
+      tdStock.textContent = producto.stock;
+
+      const tdEstado = document.createElement("td");
+      tdEstado.appendChild(crearBadgeEstado(stockBajo));
+
+      fila.append(tdId, tdNombre, tdStock, tdEstado);
+      tablaResumenBody.appendChild(fila);
+    });
+  }
+
+  function filtrarTablaProductos() {
+    const termino = String(inputBuscador.value ?? "").trim().toLowerCase();
+
+    const filtrados = productosEnMemoria.filter(p => {
+      const idTexto = String(p.id).toLowerCase();
+      const nombreTexto = String(p.nombre).toLowerCase();
+      return idTexto.includes(termino) || nombreTexto.includes(termino);
+    });
+
+    llenarTablaProductos(filtrados);
+  }
+
+  function llenarTablaProductos(productos) {
+    tablaProductosBody.replaceChildren();
+
+    if (productos.length === 0) {
+      mostrarFilaVacia(tablaProductosBody, 6, "No se encontraron productos que coincidan con la búsqueda.");
+      return;
+    }
+
+    productos.forEach(producto => {
+      const fila = document.createElement("tr");
+      const stockBajo = producto.stock <= producto.stockMinimo;
+
+      const tdId = document.createElement("td");
+      tdId.textContent = producto.id;
+
+      const tdNombre = document.createElement("td");
+      tdNombre.textContent = producto.nombre;
+
+      const tdStock = document.createElement("td");
+      tdStock.textContent = producto.stock;
+
+      const tdMinimo = document.createElement("td");
+      tdMinimo.textContent = producto.stockMinimo;
+
+      const tdPrecio = document.createElement("td");
+      tdPrecio.textContent = formatearMoneda(producto.precio);
+
+      const tdEstado = document.createElement("td");
+      tdEstado.appendChild(crearBadgeEstado(stockBajo));
+
+      fila.append(tdId, tdNombre, tdStock, tdMinimo, tdPrecio, tdEstado);
+      tablaProductosBody.appendChild(fila);
+    });
+  }
+
+  function llenarTablaAlertas(productos) {
+    tablaAlertasBody.replaceChildren();
+    const alertas = productos.filter(p => p.stock <= p.stockMinimo);
+
+    if (alertas.length === 0) {
+      mostrarFilaVacia(tablaAlertasBody, 5, "¡Excelente! Todos los productos tienen existencias por encima del mínimo.");
+      return;
+    }
+
+    alertas.forEach(producto => {
+      const fila = document.createElement("tr");
+      const faltanteSugerido = (producto.stockMinimo - producto.stock) + 1;
+
+      const tdId = document.createElement("td");
+      tdId.textContent = producto.id;
+
+      const tdNombre = document.createElement("td");
+      tdNombre.textContent = producto.nombre;
+
+      const tdStock = document.createElement("td");
+      tdStock.textContent = producto.stock;
+
+      const tdMinimo = document.createElement("td");
+      tdMinimo.textContent = producto.stockMinimo;
+
+      const tdSugerido = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "badge badge-bajo";
+      badge.textContent = `+${faltanteSugerido} unid.`;
+      tdSugerido.appendChild(badge);
+
+      fila.append(tdId, tdNombre, tdStock, tdMinimo, tdSugerido);
+      tablaAlertasBody.appendChild(fila);
+    });
+  }
+
+  function cargarHistorialMovimientos() {
+    google.script.run
+      .withSuccessHandler(respuesta => {
+        if (!respuesta.ok) {
+          mostrarFilaVacia(tablaMovimientosBody, 6, "No se pudo cargar el historial: " + respuesta.mensaje);
+          return;
+        }
+        llenarTablaMovimientos(respuesta.datos);
+      })
+      .withFailureHandler(error => {
+        mostrarFilaVacia(tablaMovimientosBody, 6, "Error de conexión al cargar el historial.");
+      })
+      .obtenerMovimientos(50);
+  }
+
+  function llenarTablaMovimientos(movimientos) {
+    tablaMovimientosBody.replaceChildren();
+
+    if (movimientos.length === 0) {
+      mostrarFilaVacia(tablaMovimientosBody, 6, "Aún no hay movimientos registrados en el historial.");
+      return;
+    }
+
+    movimientos.forEach(mov => {
+      const fila = document.createElement("tr");
+      const esEntrada = mov.tipo === "ENTRADA";
+
+      const tdFecha = document.createElement("td");
+      tdFecha.textContent = mov.fecha;
+
+      const tdProducto = document.createElement("td");
+      tdProducto.textContent = `${mov.nombreProducto} (ID: ${mov.idProducto})`;
+
+      const tdTipo = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = esEntrada ? "badge badge-ok" : "badge badge-bajo";
+      badge.textContent = esEntrada ? "ENTRADA (+)" : "SALIDA (-)";
+      tdTipo.appendChild(badge);
+
+      const tdCantidad = document.createElement("td");
+      tdCantidad.textContent = mov.cantidad;
+
+      const tdAnterior = document.createElement("td");
+      tdAnterior.textContent = mov.stockAnterior;
+
+      const tdNuevo = document.createElement("td");
+      tdNuevo.textContent = mov.stockNuevo;
+
+      fila.append(tdFecha, tdProducto, tdTipo, tdCantidad, tdAnterior, tdNuevo);
+      tablaMovimientosBody.appendChild(fila);
+    });
+  }
+
+
+  function crearBadgeEstado(esStockBajo) {
+    const etiqueta = document.createElement("span");
+    etiqueta.className = esStockBajo ? "badge badge-bajo" : "badge badge-ok";
+    etiqueta.textContent = esStockBajo ? "Stock bajo" : "Disponible";
+    return etiqueta;
+  }
+
+  function mostrarFilaVacia(tbody, columnas, texto) {
+    tbody.replaceChildren();
+    const fila = document.createElement("tr");
+    const celda = document.createElement("td");
+    celda.colSpan = columnas;
+    celda.className = "texto-centro";
+    celda.textContent = texto;
+    fila.appendChild(celda);
+    tbody.appendChild(fila);
+  }
+
+  function renderizarTarjetasKPI(resumen) {
+    kpiTotalProductos.textContent = resumen.totalProductos;
+    kpiStockBajo.textContent = resumen.cantidadStockBajo;
+    kpiValorTotal.textContent = formatearMoneda(resumen.valorInventario);
+  }
+
+  function reiniciarTarjetasKPI() {
+    kpiTotalProductos.textContent = "-";
+    kpiStockBajo.textContent = "-";
+    kpiValorTotal.textContent = "-";
+  }
+
+  function mostrarMensaje(texto, tipo) {
+    cajaMensaje.textContent = texto;
+    cajaMensaje.className = `mensaje visible ${tipo}`;
+  }
+
+  function ocultarMensaje() {
+    cajaMensaje.className = "mensaje";
+    cajaMensaje.textContent = "";
+  }
+
+    function alternarEstadoCarga(cargando) {
+    btnRecargar.disabled = cargando;
+    inputBuscador.disabled = cargando;
+    selectProducto.disabled = cargando;
+    selectTipo.disabled = cargando;
+    inputCantidad.disabled = cargando;
+    btnRegistrar.disabled = cargando;
+    btnRegistrar.textContent = cargando ? "Procesando..." : "Registrar Movimiento";
+
+    inputNuevoId.disabled = cargando;
+    inputNuevoNombre.disabled = cargando;
+    inputNuevoStock.disabled = cargando;
+    inputNuevoMinimo.disabled = cargando;
+    inputNuevoPrecio.disabled = cargando;
+    btnCrearProducto.disabled = cargando;
+    btnCrearProducto.textContent = cargando ? "Guardando..." : "Guardar Producto";
+  }
+
+
+  function formatearMoneda(valor) {
+    return new Intl.NumberFormat("es-CO", {
+      style: "currency",
+      currency: "COP",
+      maximumFractionDigits: 0
+    }).format(valor);
+  }
+  </script>

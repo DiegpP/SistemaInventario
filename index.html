@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistema de Inventario</title>
+  <?!= include('estilos'); ?>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- MENÚ LATERAL -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h2>Inventario</h2>
+        <span>Panel Administrativo</span>
+      </div>
+      <nav class="sidebar-nav" aria-label="Navegación principal">
+        <button type="button" class="nav-btn activo" data-vista="vista-dashboard">
+           Dashboard
+        </button>
+        <button type="button" class="nav-btn" data-vista="vista-productos">
+           Productos
+        </button>
+        <button type="button" class="nav-btn" data-vista="vista-movimientos">
+           Movimientos
+        </button>
+        <button type="button" class="nav-btn" data-vista="vista-reportes">
+           Reportes y Alertas
+        </button>
+      </nav>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-izq">
+          <button type="button" id="btnMenuMovil" class="btn btn-menu-movil" aria-label="Abrir menú">☰</button>
+          <h1 id="tituloVista">Dashboard General</h1>
+        </div>
+        <button type="button" id="btnRecargar" class="btn btn-secundario">Actualizar datos</button>
+      </header>
+
+      <main class="contenido-principal">
+        <!-- Contenedor global de notificaciones -->
+        <div id="cajaMensaje" class="mensaje" role="alert"></div>
+
+        <!-- =====================================================
+             1. VISTA: DASHBOARD
+        ===================================================== -->
+        <section id="vista-dashboard" class="vista activa">
+          <div class="resumen-grid">
+            <div class="tarjeta-kpi">
+              <span>Total de productos</span>
+              <strong id="kpiTotalProductos">-</strong>
+            </div>
+            <div class="tarjeta-kpi alerta">
+              <span>Productos con stock bajo</span>
+              <strong id="kpiStockBajo">-</strong>
+            </div>
+            <div class="tarjeta-kpi">
+              <span>Valor total del inventario</span>
+              <strong id="kpiValorTotal">-</strong>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Resumen Rápido de Existencias</h2>
+            </div>
+            <div class="tabla-contenedor">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Producto</th>
+                    <th>Stock Actual</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="tablaResumenBody">
+                  <tr>
+                    <td colspan="4" class="texto-centro">Cargando resumen...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             2. VISTA: PRODUCTOS (Listado, Búsqueda y Registro)
+        ===================================================== -->
+        <section id="vista-productos" class="vista">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Catálogo de Productos</h2>
+              <input type="text" id="inputBuscador" class="buscador-input" placeholder="Buscar por ID o nombre...">
+            </div>
+            <div class="tabla-contenedor">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Producto</th>
+                    <th>Stock Actual</th>
+                    <th>Stock Mínimo</th>
+                    <th>Precio Unitario</th>
+                    <th>Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="tablaProductosBody">
+                  <tr>
+                    <td colspan="6" class="texto-centro">Cargando inventario...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Registrar Nuevo Producto</h2>
+            </div>
+            <form id="formNuevoProducto" class="formulario-grid">
+              <div class="campo">
+                <label for="inputNuevoId">ID del Producto</label>
+                <input type="text" id="inputNuevoId" placeholder="Ej. 104 o P-104" required>
+              </div>
+
+              <div class="campo">
+                <label for="inputNuevoNombre">Nombre del Producto</label>
+                <input type="text" id="inputNuevoNombre" placeholder="Ej. Monitor 24 pulgadas" required>
+              </div>
+
+              <div class="campo">
+                <label for="inputNuevoStock">Stock Inicial</label>
+                <input type="number" id="inputNuevoStock" min="0" step="1" placeholder="Ej. 10" required>
+              </div>
+
+              <div class="campo">
+                <label for="inputNuevoMinimo">Stock Mínimo</label>
+                <input type="number" id="inputNuevoMinimo" min="0" step="1" placeholder="Ej. 3" required>
+              </div>
+
+              <div class="campo">
+                <label for="inputNuevoPrecio">Precio Unitario</label>
+                <input type="number" id="inputNuevoPrecio" min="0" step="any" placeholder="Ej. 450000" required>
+              </div>
+
+              <div class="campo">
+                <button type="submit" id="btnCrearProducto" class="btn">Guardar Producto</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             3. VISTA: MOVIMIENTOS (Entradas y Salidas)
+        ===================================================== -->
+        <section id="vista-movimientos" class="vista">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Registrar Entrada o Salida</h2>
+            </div>
+            <form id="formMovimiento" class="formulario-grid">
+              <div class="campo">
+                <label for="selectProducto">Producto</label>
+                <select id="selectProducto" required>
+                  <option value="">Cargando productos...</option>
+                </select>
+              </div>
+
+              <div class="campo">
+                <label for="selectTipo">Tipo de movimiento</label>
+                <select id="selectTipo" required>
+                  <option value="ENTRADA">ENTRADA (+)</option>
+                  <option value="SALIDA">SALIDA (-)</option>
+                </select>
+              </div>
+
+              <div class="campo">
+                <label for="inputCantidad">Cantidad</label>
+                <input type="number" id="inputCantidad" min="1" step="1" placeholder="Ej. 5" required>
+              </div>
+
+              <div class="campo">
+                <button type="submit" id="btnRegistrar" class="btn">Registrar Movimiento</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Últimos Movimientos Registrados</h2>
+            </div>
+            <div class="tabla-contenedor">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha y Hora</th>
+                    <th>Producto</th>
+                    <th>Tipo</th>
+                    <th>Cantidad</th>
+                    <th>Stock Anterior</th>
+                    <th>Stock Nuevo</th>
+                  </tr>
+                </thead>
+                <tbody id="tablaMovimientosBody">
+                  <tr>
+                    <td colspan="6" class="texto-centro">Cargando historial de movimientos...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =====================================================
+             4. VISTA: REPORTES Y ALERTAS
+        ===================================================== -->
+        <section id="vista-reportes" class="vista">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Alertas de Reposición (Stock Bajo)</h2>
+            </div>
+            <div class="tabla-contenedor">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Producto</th>
+                    <th>Stock Actual</th>
+                    <th>Stock Mínimo</th>
+                    <th>Faltante Sugerido</th>
+                  </tr>
+                </thead>
+                <tbody id="tablaAlertasBody">
+                  <tr>
+                    <td colspan="5" class="texto-centro">Analizando existencias...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+<?!= include('js'); ?>
+</body>
+</html>
